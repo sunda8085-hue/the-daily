@@ -1,0 +1,45 @@
+
+name: THE DAILY - Publish daily edition
+on:
+  workflow_dispatch:
+    inputs:
+      allow_empty:
+        description: Publish offline learning library if all feeds fail (first install only)
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 22 * * *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: daily-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Prepare site and fetch news
+        run: |
+          mkdir -p site
+          cp index.html sw.js manifest.webmanifest icon-192.png icon-512.png site/
+          if ! python3 update_news.py site/news.json; then
+            if [ "${{ inputs.allow_empty }}" = "true" ]; then
+              printf '%s\n' '{"items":[],"updated":null,"errors":["All feeds unavailable"]}' > site/news.json
+            else
+              exit 1
+            fi
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,14 +1,20 @@
-
 name: THE DAILY - Publish daily edition
 on:
   workflow_dispatch:
-    inputs:
-      allow_empty:
-        description: Publish offline learning library if all feeds fail (first install only)
-        type: boolean
-        default: false
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - sw.js
+      - update_news.py
+      - build_dictionary.py
+      - .github/workflows/daily.yml
+      - manifest.webmanifest
+      - icon-192.png
+      - icon-512.png
   schedule:
     - cron: '17 22 * * *'
+    - cron: '47 10 * * *'
 permissions:
   contents: read
   pages: write
@@ -19,24 +25,28 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-      - name: Prepare site and fetch news
+      - name: Prepare site and fetch full articles
         run: |
           mkdir -p site
           cp index.html sw.js manifest.webmanifest icon-192.png icon-512.png site/
-          if ! python3 update_news.py site/news.json; then
-            if [ "${{ inputs.allow_empty }}" = "true" ]; then
-              printf '%s\n' '{"items":[],"updated":null,"errors":["All feeds unavailable"]}' > site/news.json
-            else
-              exit 1
-            fi
+          PREVIOUS="https://sunda8085-hue.github.io/the-daily/news.json"
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            python3 update_news.py site/news.json --previous "$PREVIOUS"
+          else
+            python3 update_news.py site/news.json --previous "$PREVIOUS" --allow-empty
           fi
+          python3 -m json.tool site/news.json > /dev/null
+      - name: Generate English-Chinese dictionary
+        run: |
+          python3 build_dictionary.py site --previous https://sunda8085-hue.github.io/the-daily/
+          python3 -m json.tool site/dictionary.json > /dev/null
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
